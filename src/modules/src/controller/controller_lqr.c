@@ -66,8 +66,8 @@ static controllerLQR_t g_self = {
 
   .k4 = {-0.00000000f, 0.63608557f, 2.18637896f,
          -3.89758520f, -0.00000000f, -0.10493207f, -0.00000000f, 0.95396899f, 1.34283501f, -0.39255041f, -0.00000000f, -0.01327680f},
-    .mass = 0.593f
-  // .mass = 0.60610744f
+    // .mass = 0.593f
+  .mass = 0.60610744f
 };
 
 #endif
@@ -104,11 +104,12 @@ struct flappingConfig_s {
     } state;
     float hz;
     float amplitudeDeg;
-    // also add the ability to write a series of hz, amplitudes
     float hz2;
     float amplitudeDeg2;
     float hz3;
     float amplitudeDeg3;
+    uint8_t usePhi;
+    float Phi;
 };
 
 // this is only used for creating table 3, 
@@ -116,90 +117,28 @@ struct flappingConfig_s {
 // during one continuous flapping motion
 struct flappingConfig_s flappingConfig1 = {
   .state = disabled,
-  .hz = 5,
-  .amplitudeDeg = 20,
+  .hz = 0,
+  .amplitudeDeg = 0,
   .hz2 = 0,
   .amplitudeDeg2 = 0,
   .hz3 = 0,
-  .amplitudeDeg3 = 0
+  .amplitudeDeg3 = 0,
+  .usePhi = 0,
+  .Phi = 0
 };
 
 struct flappingConfig_s flappingConfig2 = {
   .state = disabled,
   .hz = 5,
-  .amplitudeDeg = 20,
+  .amplitudeDeg = 15,
   .hz2 = 0,
   .amplitudeDeg2 = 0,
   .hz3 = 0,
-  .amplitudeDeg3 = 0
+  .amplitudeDeg3 = 0,
+  .usePhi = 0,
+  .Phi = 0
 };
 
-// 1/J_0(a*pi/180) where J_0 is the 0th order Bessel function of the first kind
-// precomputed for a = 0, 1, 2, ..., 60 Deg
-// This is used to account for the loss of cycle-averaged thrust due to servo oscillations
-static float besselMultiplier[] = {
-        1.000000f, // 0 deg
-        1.000080f, // 1 deg
-        1.000300f, // 2 deg
-        1.000690f, // 3 deg
-        1.001220f, // 4 deg
-        1.001910f, // 5 deg
-        1.002750f, // 6 deg
-        1.003740f, // 7 deg
-        1.004890f, // 8 deg
-        1.006200f, // 9 deg
-        1.007660f, // 10 deg
-        1.009280f, // 11 deg
-        1.011060f, // 12 deg
-        1.013000f, // 13 deg
-        1.015100f, // 14 deg
-        1.017360f, // 15 deg
-        1.019780f, // 16 deg
-        1.022380f, // 17 deg
-        1.025140f, // 18 deg
-        1.028070f, // 19 deg
-        1.031170f, // 20 deg
-        1.034450f, // 21 deg
-        1.037900f, // 22 deg
-        1.041540f, // 23 deg
-        1.045350f, // 24 deg
-        1.049350f, // 25 deg
-        1.053540f, // 26 deg
-        1.057920f, // 27 deg
-        1.062500f, // 28 deg
-        1.067270f, // 29 deg
-        1.072240f, // 30 deg
-        1.077420f, // 31 deg
-        1.082810f, // 32 deg
-        1.088410f, // 33 deg
-        1.094230f, // 34 deg
-        1.100270f, // 35 deg
-        1.106550f, // 36 deg
-        1.113050f, // 37 deg
-        1.119800f, // 38 deg
-        1.126790f, // 39 deg
-        1.134020f, // 40 deg
-        1.141520f, // 41 deg
-        1.149280f, // 42 deg
-        1.157310f, // 43 deg
-        1.165620f, // 44 deg
-        1.174220f, // 45 deg
-        1.183100f, // 46 deg
-        1.192290f, // 47 deg
-        1.201800f, // 48 deg
-        1.211620f, // 49 deg
-        1.221770f, // 50 deg
-        1.232260f, // 51 deg
-        1.243100f, // 52 deg
-        1.254300f, // 53 deg
-        1.265880f, // 54 deg
-        1.277850f, // 55 deg
-        1.290210f, // 56 deg
-        1.302990f, // 57 deg
-        1.316200f, // 58 deg
-        1.329850f, // 59 deg
-        1.343960f, // 60 deg
-};
 
 // logging variables
 static float px, py, pz;
@@ -211,6 +150,7 @@ static float rightMotor;
 static float leftServo;
 static float rightServo;
 static float flappingOffset;
+static float Phi;
 
 static uint8_t pitchMode;
 static uint8_t rollMode;
@@ -221,110 +161,7 @@ static float sRoll, sPitch, sYaw;
 
 static uint32_t lastTick;
 
-// we don't need to store the whole array - just accumuate and then divide
-// the averagingFilter_s struct is updated every tick (1 ms), 5 Hz -> 200 ms, 10 Hz -> 100 ms, 15 Hz -> 50 ms
-#define AVERAGING_FILTER_LENGTH 200
-struct averagingFilter_s {
-  float pitch[AVERAGING_FILTER_LENGTH];
-  float x[AVERAGING_FILTER_LENGTH];
-  float wy[AVERAGING_FILTER_LENGTH];
-  float vx[AVERAGING_FILTER_LENGTH];
-
-  // warning: pitch is in degrees, wy in deg/s
-  float accPitch, accX, accWy, accVx; // accumulated
-  float avgPitch, avgX, avgWy, avgVx; // average
-  bool hasFilledUpOnce;
-  uint32_t count;
-};
-
-struct averagingFilter_s averagingFilter = {
-  .accPitch = 0.0f,
-  .accX = 0.0f,
-  .accWy = 0.0f,
-  .accVx = 0.0f,
-  .avgPitch = 0.0f,
-  .avgX = 0.0f,
-  .avgWy = 0.0f,
-  .avgVx = 0.0f,
-  .hasFilledUpOnce = false,
-  .count = 0,
-};
-
 #define RAMP_TIME_MS (1000)
-
-// counter variables
-// static unsigned int lqr_count = 0;
-// static unsigned int fh_lqr_count = 0;
-
-static void updateAveragingFilter(const sensorData_t *sensors, const state_t *state, const uint32_t tick) {
-  // if we havent filled up the buffer all the way ever before, the average will be wrong but that's ok
-  if (!averagingFilter.hasFilledUpOnce) {
-
-    // record the data to an array
-    averagingFilter.pitch[averagingFilter.count] = -state->attitude.pitch;
-    averagingFilter.x[averagingFilter.count] = state->position.x;
-    averagingFilter.wy[averagingFilter.count] = sensors->gyro.y;
-    averagingFilter.vx[averagingFilter.count] = state->velocity.x;
-
-    // update the accumulator
-    averagingFilter.accPitch += averagingFilter.pitch[averagingFilter.count];
-    averagingFilter.accX += averagingFilter.x[averagingFilter.count];
-    averagingFilter.accWy += averagingFilter.wy[averagingFilter.count];
-    averagingFilter.accVx += averagingFilter.vx[averagingFilter.count];
-
-    // update the counter
-    averagingFilter.count++;
-
-    // take the average
-    averagingFilter.avgPitch = averagingFilter.accPitch / (float) averagingFilter.count;
-    averagingFilter.avgX = averagingFilter.accX / (float) averagingFilter.count;
-    averagingFilter.avgWy = averagingFilter.accWy / (float) averagingFilter.count;
-    averagingFilter.avgVx = averagingFilter.accVx / (float) averagingFilter.count;
-
-    if (averagingFilter.count >= AVERAGING_FILTER_LENGTH) {
-      averagingFilter.count %= AVERAGING_FILTER_LENGTH;
-      averagingFilter.hasFilledUpOnce = true;
-    }
-  }
-  else {
-    // if we have a full buffer, then each iteration we can update the moving average
-
-    // update the accumulator by first subtracting the oldest read data
-    // then adding in the current measurements
-
-    // decrease accumulator
-    averagingFilter.accPitch -= averagingFilter.pitch[averagingFilter.count];
-    averagingFilter.accX -= averagingFilter.x[averagingFilter.count];
-    averagingFilter.accWy -= averagingFilter.wy[averagingFilter.count];
-    averagingFilter.accVx -= averagingFilter.vx[averagingFilter.count];
-
-    // record data to array
-    averagingFilter.pitch[averagingFilter.count] = -state->attitude.pitch;
-    averagingFilter.x[averagingFilter.count] = state->position.x;
-    averagingFilter.wy[averagingFilter.count] = sensors->gyro.y;
-    averagingFilter.vx[averagingFilter.count] = state->velocity.x;
-
-    // increase accumulator
-    averagingFilter.accPitch += averagingFilter.pitch[averagingFilter.count];
-    averagingFilter.accX += averagingFilter.x[averagingFilter.count];
-    averagingFilter.accWy += averagingFilter.wy[averagingFilter.count];
-    averagingFilter.accVx += averagingFilter.vx[averagingFilter.count];
-
-
-    // update the counter
-    averagingFilter.count++;
-    averagingFilter.count %= AVERAGING_FILTER_LENGTH;
-
-  }
-  // we will only calculate the average when we actually need the control input (saves us a lot of calculations)
-  if (RATE_DO_EXECUTE(RATE_100_HZ, tick)) {
-    averagingFilter.avgPitch = averagingFilter.accPitch / (float) AVERAGING_FILTER_LENGTH; // deg
-    averagingFilter.avgX = averagingFilter.accX / (float) AVERAGING_FILTER_LENGTH;         // m
-    averagingFilter.avgWy = averagingFilter.accWy / (float) AVERAGING_FILTER_LENGTH;       // deg/s
-    averagingFilter.avgVx = averagingFilter.accVx / (float) AVERAGING_FILTER_LENGTH;       // m/s
-    return;
-  }
-}
 
 static inline float safeInterpolate(float startValue, float endValue, float duration, float time) {
   if (time < 0) return startValue;
@@ -336,89 +173,140 @@ static inline bool isClose(float a, float b) {
   return fabs(a-b) < 0.1;
 }
 
-/*
-As the servo movements become faster, they no longer follow
-perfect sinusoidal motion. In fact, the servo motion comes 
-triangular because of the 1000 deg/s maximum speed limit.
-As a result, the cycle-averaged thrust loss due to the servo
-angles is slightly less than that for a perfect sinusoid.
-We had to manually decrease these values of beta so that \Phi(beta)
-would be a good compensation for different (w_hz, a_deg).
-Without the manual adjustment, the bicopter will increase
-its z height as it flaps.
-*/
-static int betaLUT(float w_hz, float a_deg) {
-  int beta = 0;
-  if (isClose(w_hz, 5.0f) && isClose(a_deg, 5.0f)) {
-    beta = 15;
-  }
-  else if (isClose(w_hz, 5.0f) && isClose(a_deg, 10.0f)) {
-    beta = 23;
-  }
-  else if (isClose(w_hz, 5.0f) && isClose(a_deg, 15.0f)) {
-    beta = 32;
-  }
-  else if (isClose(w_hz, 5.0f) && isClose(a_deg, 20.0f)) {
-    // not used anymore
-    beta = 42;
-  }
-  else if (isClose(w_hz, 10.0f) && isClose(a_deg, 5.0f)) {
-    beta = 5;
-  }
-  else if (isClose(w_hz, 10.0f) && isClose(a_deg, 10.0f)) {
-    beta = 10;
-  }
-  else if (isClose(w_hz, 10.0f) && isClose(a_deg, 15.0f)) {
-    beta = 15;
-  }
-  else if (isClose(w_hz, 15.0f) && isClose(a_deg, 5.0f)) {
-    beta = 2;
-  }
-  else if (isClose(w_hz, 15.0f) && isClose(a_deg, 10.0f)) {
-    beta = 5;
-  }
-  else if (isClose(w_hz, 15.0f) && isClose(a_deg, 15.0f)) {
-    beta = 7;
-  }
-  return beta;
-}
+// static float PhiLUT(float w_hz, float a_deg) {
+//   float z_offset = 0.0f; // z offset
+//   float multiplier = g_self.k3[2]/(g_self.mass * 9.81f * 0.5);
+
+//   if (isClose(w_hz, 2.0f) && isClose(a_deg, 5.0f)) {
+//     z_offset = 0.0133f;
+//   }
+//   else if (isClose(w_hz, 2.0f) && isClose(a_deg, 10.0f)) {
+//     z_offset = 0.0168f;
+//   }
+//   else if (isClose(w_hz, 2.0f) && isClose(a_deg, 15.0f)) {
+//     z_offset = 0.0369f;
+//   }
+
+//   else if (isClose(w_hz, 3.0f) && isClose(a_deg, 5.0f)) {
+//     z_offset = 0.0094f;
+//   }
+//   else if (isClose(w_hz, 3.0f) && isClose(a_deg, 10.0f)) {
+//     z_offset = 0.0153f;
+//   }
+//   else if (isClose(w_hz, 3.0f) && isClose(a_deg, 15.0f)) {
+//     z_offset = 0.0377f;
+//   }
+
+//   else if (isClose(w_hz, 4.0f) && isClose(a_deg, 5.0f)) {
+//     z_offset = 0.0164f;
+//   }
+//   else if (isClose(w_hz, 4.0f) && isClose(a_deg, 10.0f)) {
+//     z_offset = 0.0290f;
+//   }
+//   else if (isClose(w_hz, 4.0f) && isClose(a_deg, 15.0f)) {
+//     z_offset = 0.0879f;
+//   }
+
+//   else if (isClose(w_hz, 5.0f) && isClose(a_deg, 5.0f)) {
+//     z_offset = 0.0217f;
+//   }
+//   else if (isClose(w_hz, 5.0f) && isClose(a_deg, 10.0f)) {
+//     z_offset = 0.0674f;
+//   }
+//   else if (isClose(w_hz, 5.0f) && isClose(a_deg, 15.0f)) {
+//     z_offset = 0.1116f;
+//   } 
+
+//   else if (isClose(w_hz, 10.0f) && isClose(a_deg, 5.0f)) {
+//     z_offset = 0.0249f;
+//   }
+//   else if (isClose(w_hz, 10.0f) && isClose(a_deg, 10.0f)) {
+//     z_offset = 0.0350f;
+//   }
+//   else if (isClose(w_hz, 10.0f) && isClose(a_deg, 15.0f)) {
+//     z_offset = 0.0398f;
+//   }
+
+//   else if (isClose(w_hz, 15.0f) && isClose(a_deg, 5.0f)) {
+//     z_offset = 0.0123f;
+//   }
+//   else if (isClose(w_hz, 15.0f) && isClose(a_deg, 10.0f)) {
+//     z_offset = 0.0147f;
+//   }
+//   else if (isClose(w_hz, 15.0f) && isClose(a_deg, 15.0f)) {
+//     z_offset = 0.0205f;
+//   }
+
+//   // Phi = -K_{3,3}*\bar{z} / (mg/2)
+//   return z_offset * multiplier;
+// }
+
 
 // controller runs at 100 Hz (should only be called every 10 ms)
-float controlHelper(controllerLQR_t* self, control_t *control, const setpoint_t *setpoint,
+void controlHelper(controllerLQR_t* self, control_t *control, const setpoint_t *setpoint,
                                          const sensorData_t *sensors,
                                          const state_t *state,
                                          const uint32_t tick,
-                                         const struct flappingConfig_s *flapConfig)
+                                         const struct flappingConfig_s *flapConfig,
+                                         float *flappingAngleOffsetDeg,
+                                         float *thrustOffsetN)
 {
   // forcing function produces flappingAngleOffsetDeg and thrustOffsetN.
   // thrustOffsetN will be mg/(2J(a)) where a is the amplitude of the servo command signal, which
   // varies based the flappingConfig.hz and the flappingConfig.amplitudeDeg. We use a lookup table
   // to determine what the value of a based on flappingConfig.hz and flappingConfig.amplitudeDeg.
-  float flappingAngleOffsetDeg = 0.0f;
-  float thrustOffsetN = self->mass * 9.81f / 2.0f;
+  *flappingAngleOffsetDeg = 0.0f;
+  *thrustOffsetN = self->mass * 9.81f / 2.0f;
+  float u_delta_left = 0.0f;
+  float u_delta_right = 0.0f;
+  
   if (flapConfig->state == enabled) {
-    flappingAngleOffsetDeg = flapConfig->amplitudeDeg * sinf(2*(float)M_PI*flapConfig->hz*tick/1000.0f) +
+
+    u_delta_left = flapConfig->amplitudeDeg * sinf(2*(float)M_PI*flapConfig->hz*tick/1000.0f) +
                              flapConfig->amplitudeDeg2 * sinf(2*(float)M_PI*flapConfig->hz2*tick/1000.0f) + 
                              flapConfig->amplitudeDeg3 * sinf(2*(float)M_PI*flapConfig->hz3*tick/1000.0f);
-    // int beta = betaLUT(flapConfig->hz, flapConfig->amplitudeDeg);
-    // thrustOffsetN = (self->mass * 9.81f / 2.0f) * besselMultiplier[beta]; // comment out this line to set Phi = 0
+
+    // normal
+    u_delta_right = u_delta_left;
+
+    // 180 degree offset
+    // u_delta_right = -u_delta_left;
+    // *thrustOffsetN = (1.0 + 0.0534 * g_self.k3[2]/(g_self.mass * 9.81f * 0.5)) * self->mass * 9.81f / 2.0f;
+
+
+    // 90 degree offset
+    // u_delta_right = flapConfig->amplitudeDeg * cos(2*(float)M_PI*flapConfig->hz*tick/1000.0f) +
+    //                          flapConfig->amplitudeDeg2 * cos(2*(float)M_PI*flapConfig->hz2*tick/1000.0f) + 
+    //                          flapConfig->amplitudeDeg3 * cos(2*(float)M_PI*flapConfig->hz3*tick/1000.0f);
+    // *thrustOffsetN = (1.0 + 0.0662 * g_self.k3[2]/(g_self.mass * 9.81f * 0.5)) * self->mass * 9.81f / 2.0f;
+
+    // double the frequency on the right
+    // u_delta_right = flapConfig->amplitudeDeg * sinf(2*2*(float)M_PI*flapConfig->hz*tick/1000.0f) +
+    //                          flapConfig->amplitudeDeg2 * sinf(2*2*(float)M_PI*flapConfig->hz2*tick/1000.0f) + 
+    //                          flapConfig->amplitudeDeg3 * sinf(2*2*(float)M_PI*flapConfig->hz3*tick/1000.0f);
+    // *thrustOffsetN = (1.0 + 0.0646 * g_self.k3[2]/(g_self.mass * 9.81f * 0.5)) * self->mass * 9.81f / 2.0f;
+
+    // 
+
+    // *flappingAngleOffsetDeg = flapConfig->amplitudeDeg * sinf(2*(float)M_PI*flapConfig->hz*tick/1000.0f) +
+    //                          flapConfig->amplitudeDeg2 * sinf(2*(float)M_PI*flapConfig->hz2*tick/1000.0f) + 
+    //                          flapConfig->amplitudeDeg3 * sinf(2*(float)M_PI*flapConfig->hz3*tick/1000.0f);
+    
+    // only if we are using Phi...
+    if (flapConfig->usePhi) {
+      *thrustOffsetN = (1.0f + flapConfig->Phi) * self->mass * 9.81f / 2.0f;
+    }
   }
+
+  
+
+                  
 
   // current state
   float x[12] = {state->position.x, state->position.y, state->position.z,
                  radians(state->attitude.roll), -radians(state->attitude.pitch), radians(state->attitude.yaw),
                  state->velocity.x, state->velocity.y, state->velocity.z,
                  radians(sensors->gyro.x), radians(sensors->gyro.y), radians(sensors->gyro.z)};
-
-  if (flapConfig->state == enabled) {
-    // x[6] = 0.0f; // ignore the x velocity (significantly corrupted due to constant offset in x-direction)
-
-    // use the cycle-averaged x position and x velocity to deal with the fact
-    // that the IMU is located above the center of mass. This approximation
-    // better represents the position and velocity of the CoM
-    // x[0] = averagingFilter.avgX;
-    // x[6] = averagingFilter.avgVx;
-  }
   
   // desired state (by default, set only the desired position)
   float xd[12] = {0};
@@ -429,18 +317,18 @@ float controlHelper(controllerLQR_t* self, control_t *control, const setpoint_t 
 
   // Velocity control mode using the XBox 360 controller
   // althold flight mode. Values set with commander.send_setpoint()
-  if (setpoint->mode.roll == modeAbs && setpoint->mode.pitch == modeAbs && setpoint->mode.z == modeVelocity) {
-    // althold flight mode. Values set with commander.send_setpoint()
-    xd[0] = x[0];  // x
-    xd[1] = x[1];  // y
-    xd[2] = x[2];  // z
-    xd[3] = radians(setpoint->attitude.roll);
-    xd[4] = -radians(setpoint->attitude.pitch);
-    xd[5] = 0.0f;  // yaw
-    xd[6] = x[6];  // x velocity
-    xd[7] = x[7];  // y velocity
-    xd[8] = setpoint->velocity.z;
-  }
+  // if (setpoint->mode.roll == modeAbs && setpoint->mode.pitch == modeAbs && setpoint->mode.z == modeVelocity) {
+  //   // althold flight mode. Values set with commander.send_setpoint()
+  //   xd[0] = x[0];  // x
+  //   xd[1] = x[1];  // y
+  //   xd[2] = x[2];  // z
+  //   xd[3] = radians(setpoint->attitude.roll);
+  //   xd[4] = -radians(setpoint->attitude.pitch);
+  //   xd[5] = 0.0f;  // yaw
+  //   xd[6] = x[6];  // x velocity
+  //   xd[7] = x[7];  // y velocity
+  //   xd[8] = setpoint->velocity.z;
+  // }
 
   // implement the LQR control law (with flapping, if enabled)
   // u = -K(x - x_desired) + ue + u_delta[k]
@@ -448,27 +336,25 @@ float controlHelper(controllerLQR_t* self, control_t *control, const setpoint_t 
   for (int i = 0; i < 12; i++) {
     tmp += -self->k1[i] * (x[i] - xd[i]);
   }
-  control->servoLeft_deg = degrees(tmp) + flappingAngleOffsetDeg;
+  control->servoLeft_deg = degrees(tmp) + u_delta_left;
 
   tmp = 0;
   for (int i = 0; i < 12; i++) {
     tmp += -self->k2[i] * (x[i] - xd[i]);
   }
-  control->servoRight_deg = degrees(tmp) + flappingAngleOffsetDeg;
+  control->servoRight_deg = degrees(tmp) + u_delta_right;
 
   tmp = 0;
   for (int i = 0; i < 12; i++) {
     tmp += -self->k3[i] * (x[i] - xd[i]);
   }
-  control->motorLeft_N = tmp + thrustOffsetN;
+  control->motorLeft_N = tmp + *thrustOffsetN;
   
   tmp = 0;
   for (int i = 0; i < 12; i++) {
     tmp += -self->k4[i] * (x[i] - xd[i]);
   }
-  control->motorRight_N = tmp + thrustOffsetN;
-
-  return flappingAngleOffsetDeg;
+  control->motorRight_N = tmp + *thrustOffsetN;
 }
 
 uint32_t startTick = 0;
@@ -506,13 +392,18 @@ void controllerLQR(controllerLQR_t* self, control_t *control, const setpoint_t *
 
   // whichever flapping controller we use must report flappingAngleOffetDeg
   float flappingAngleOffsetDeg = 0.0f;
+  float flappingAngleOffsetDeg1 = 0.0f;
+  float flappingAngleOffsetDeg2 = 0.0f;
+  float thrustOffsetN = 0.0f;
+  float thrustOffsetN1 = 0.0f;
+  float thrustOffsetN2 = 0.0f;
 
 // this is the standard controller
 #ifndef TABLE3
   if (lqrControllerState == hovering || lqrControllerState == waiting) {
       flappingConfig1.state = disabled;
       flappingConfig2.state = disabled;
-      flappingAngleOffsetDeg = controlHelper(self, control, setpoint, sensors, state, tick, &flappingConfig1);
+      controlHelper(self, control, setpoint, sensors, state, tick, &flappingConfig1, &flappingAngleOffsetDeg, &thrustOffsetN);
   } else {
     // flapping
     flappingConfig1.state = disabled;
@@ -520,8 +411,8 @@ void controllerLQR(controllerLQR_t* self, control_t *control, const setpoint_t *
 
     // u1 is hovering control, u2 is flapping control
     control_t u1, u2; 
-    float offset1 = controlHelper(self, &u1, setpoint, sensors, state, elapsedTime, &flappingConfig1);
-    float offset2 = controlHelper(self, &u2, setpoint, sensors, state, elapsedTime, &flappingConfig2);
+    controlHelper(self, &u1, setpoint, sensors, state, elapsedTime, &flappingConfig1, &flappingAngleOffsetDeg1, &thrustOffsetN1);
+    controlHelper(self, &u2, setpoint, sensors, state, elapsedTime, &flappingConfig2, &flappingAngleOffsetDeg2, &thrustOffsetN2);
 
     // as time increases, switch from u1 control (hovering) to u2 control (flapping)
     float lambda = safeInterpolate(0.0f, 1.0f, (float) RAMP_TIME_MS, (float) elapsedTime);
@@ -529,7 +420,9 @@ void controllerLQR(controllerLQR_t* self, control_t *control, const setpoint_t *
     control->servoRight_deg = (1-lambda) * u1.servoRight_deg + lambda * u2.servoRight_deg;
     control->motorLeft_N = (1-lambda) * u1.motorLeft_N + lambda * u2.motorLeft_N;
     control->motorRight_N = (1-lambda) * u1.motorRight_N + lambda * u2.motorRight_N;
-    flappingAngleOffsetDeg = (1-lambda) * offset1 + lambda * offset2;
+
+    flappingAngleOffsetDeg = (1-lambda) * flappingAngleOffsetDeg1 + lambda * flappingAngleOffsetDeg2;
+    thrustOffsetN = (1-lambda) * thrustOffsetN1 + lambda * thrustOffsetN2;
   }
 #endif
 
@@ -538,7 +431,7 @@ void controllerLQR(controllerLQR_t* self, control_t *control, const setpoint_t *
   if (lqrControllerState == hovering || lqrControllerState == waiting) {
     flappingConfig1.state = disabled;
     flappingConfig2.state = disabled;
-    flappingAngleOffsetDeg = controlHelper(self, control, setpoint, sensors, state, tick, &flappingConfig1);
+    controlHelper(self, control, setpoint, sensors, state, tick, &flappingConfig1, &flappingAngleOffsetDeg, &thrustOffsetN);
   } else {
     // flapping
     float lambda = 0.5f;
@@ -576,24 +469,12 @@ void controllerLQR(controllerLQR_t* self, control_t *control, const setpoint_t *
 
       lambda = safeInterpolate(0.0f, 1.0f, (float) RAMP_TIME_MS, (float) elapsedTime - 10000);
     }
-    // else if (elapsedTime < 20000) {
-    //   // 5 Hz, 20 deg
-    //   flappingConfig1.state = enabled;
-    //   flappingConfig1.hz = 5.0f;
-    //   flappingConfig1.amplitudeDeg = 15.0f;
-
-    //   flappingConfig2.state = enabled;
-    //   flappingConfig2.hz = 5.0f;
-    //   flappingConfig2.amplitudeDeg = 20.0f;
-
-    //   lambda = safeInterpolate(0.0f, 1.0f, (float) RAMP_TIME_MS, (float) elapsedTime - 15000);
-    // }
     else if (elapsedTime < 20000){
       // stop flapping
       flappingConfig1.state = disabled;
       flappingConfig2.state = disabled;
     }
-    else if (elapsedTime < 25000) {
+    /*else if (elapsedTime < 25000) {
       // 10 Hz, 5 deg
       flappingConfig1.state = disabled;
 
@@ -666,6 +547,7 @@ void controllerLQR(controllerLQR_t* self, control_t *control, const setpoint_t *
 
       lambda = safeInterpolate(0.0f, 1.0f, (float) RAMP_TIME_MS, (float) elapsedTime - 50000);
     }
+      */
     else {
       // stop flapping
       flappingConfig1.state = disabled;
@@ -674,15 +556,17 @@ void controllerLQR(controllerLQR_t* self, control_t *control, const setpoint_t *
     }
 
     control_t u1, u2; 
-    float offset1 = controlHelper(self, &u1, setpoint, sensors, state, elapsedTime, &flappingConfig1);
-    float offset2 = controlHelper(self, &u2, setpoint, sensors, state, elapsedTime, &flappingConfig2);
+    controlHelper(self, &u1, setpoint, sensors, state, elapsedTime, &flappingConfig1, &flappingAngleOffsetDeg1, &thrustOffsetN1);
+    controlHelper(self, &u2, setpoint, sensors, state, elapsedTime, &flappingConfig2, &flappingAngleOffsetDeg2, &thrustOffsetN2);
 
     // as time increases, switch from u1 control (hovering) to u2 control (flapping)
     control->servoLeft_deg = (1-lambda) * u1.servoLeft_deg + lambda * u2.servoLeft_deg;
     control->servoRight_deg = (1-lambda) * u1.servoRight_deg + lambda * u2.servoRight_deg;
     control->motorLeft_N = (1-lambda) * u1.motorLeft_N + lambda * u2.motorLeft_N;
     control->motorRight_N = (1-lambda) * u1.motorRight_N + lambda * u2.motorRight_N;
-    flappingAngleOffsetDeg = (1-lambda) * offset1 + lambda * offset2;
+
+    flappingAngleOffsetDeg = (1-lambda) * flappingAngleOffsetDeg1 + lambda * flappingAngleOffsetDeg2;
+    thrustOffsetN = (1-lambda) * thrustOffsetN1 + lambda * thrustOffsetN2;
   }
 #endif // TABLE3
 
@@ -692,6 +576,7 @@ void controllerLQR(controllerLQR_t* self, control_t *control, const setpoint_t *
   leftMotor = control->motorLeft_N;
   rightMotor = control->motorRight_N;
   flappingOffset = flappingAngleOffsetDeg;
+  Phi = thrustOffsetN * 2.0f / (self->mass * 9.81f) - 1.0f;
 
   px = state->position.x;
   py = state->position.y;
@@ -749,10 +634,10 @@ LOG_ADD(LOG_FLOAT, pitch, &pitch)
 LOG_ADD(LOG_FLOAT, yaw, &yaw)
 
 // log the filtered states
-LOG_ADD(LOG_FLOAT, avgPitch, &averagingFilter.avgPitch)
-LOG_ADD(LOG_FLOAT, avgWy, &averagingFilter.avgWy)
-LOG_ADD(LOG_FLOAT, avgX, &averagingFilter.avgX)
-LOG_ADD(LOG_FLOAT, avgVx, &averagingFilter.avgVx)
+// LOG_ADD(LOG_FLOAT, avgPitch, &averagingFilter.avgPitch)
+// LOG_ADD(LOG_FLOAT, avgWy, &averagingFilter.avgWy)
+// LOG_ADD(LOG_FLOAT, avgX, &averagingFilter.avgX)
+// LOG_ADD(LOG_FLOAT, avgVx, &averagingFilter.avgVx)
 
 // log the motor outputs
 LOG_ADD(LOG_FLOAT, leftMotor, &leftMotor)
@@ -776,6 +661,8 @@ LOG_ADD(LOG_FLOAT, sXVel, &sXVel)
 LOG_ADD(LOG_FLOAT, sYVel, &sYVel)
 LOG_ADD(LOG_FLOAT, sZVel, &sZVel)
 
+LOG_ADD(LOG_FLOAT, Phi, &Phi)
+
 // log the modes
 LOG_ADD(LOG_UINT8, rollMode, &rollMode)
 LOG_ADD(LOG_UINT8, pitchMode, &pitchMode)
@@ -796,4 +683,7 @@ PARAM_ADD(PARAM_FLOAT, flap_hz3, &flappingConfig2.hz3)
 PARAM_ADD(PARAM_FLOAT, flap_a, &flappingConfig2.amplitudeDeg)
 PARAM_ADD(PARAM_FLOAT, flap_a2, &flappingConfig2.amplitudeDeg2)
 PARAM_ADD(PARAM_FLOAT, flap_a3, &flappingConfig2.amplitudeDeg3)
+PARAM_ADD(PARAM_UINT8, flap_usePhi, &flappingConfig2.usePhi)
+PARAM_ADD(PARAM_FLOAT, flap_Phi, &flappingConfig2.Phi)
+
 PARAM_GROUP_STOP(ctrlLQR)

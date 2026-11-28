@@ -24,7 +24,7 @@
 #include "config.h"
 #include "math.h"
 #include "platform_defaults.h"
-#include "bicopterdeck.h"
+// #include "bicopterdeck.h"
 #include "pm.h"
 #include "math3d.h"
 #include "motors.h"
@@ -57,8 +57,8 @@ struct bicopterConfig_s bicopterConfig = {
 #error "Unsupported propeller and battery configuration"
 #endif
 
-    .leftMotorTrim = 1.0f,
-    .rightMotorTrim = 1.0f,
+    .leftMotorTrim = 1.2f,
+    .rightMotorTrim = 1.2f,
 
 #if defined(CONFIG_BICOPTER_NAME_MELONCOPTER)
 //   .leftServoTrim = 32 + 7,
@@ -66,12 +66,13 @@ struct bicopterConfig_s bicopterConfig = {
     .leftServoTrim = 85,
     .rightServoTrim = 60,
 #elif defined(CONFIG_BICOPTER_NAME_REDCOPTER)
-    .leftServoTrim = 0,
-    .rightServoTrim = 0,
+    // .leftServoTrim = 0,
+    // .rightServoTrim = 0,
+    .leftServoTrim = 15,
+    .rightServoTrim = 15,
 #else
 #error "MELONCOPTER or REDCOPTER must be selected"
 #endif
-
     .usPerDeg = 11.11f,
 };
 
@@ -189,7 +190,8 @@ static void powerDistributionWrench(const control_t *control, motors_thrust_unca
     // Not implemented yet
 }
 
-static int leftServoUS, rightServoUS;
+// logging variables
+static uint16_t leftServoUS, rightServoUS, leftMotorPWM, rightMotorPWM;
 static void powerDistributionLQR(const control_t *control, motors_thrust_uncapped_t* motorThrustUncapped) {
     // get the desired force to be produced by each motor
     float m1_force = control->motorRight_N * bicopterConfig.rightMotorTrim;
@@ -201,10 +203,6 @@ static void powerDistributionLQR(const control_t *control, motors_thrust_uncappe
     // left and right servos
     motorThrustUncapped->motors.m2 = leftServoDegToMicroseconds(control->servoLeft_deg);
     motorThrustUncapped->motors.m3 = rightServoDegToMicroseconds(control->servoRight_deg);
-
-    leftServoUS = motorThrustUncapped->motors.m2;
-    rightServoUS = motorThrustUncapped->motors.m3;
-
 }
 
 void powerDistribution(const control_t *control, motors_thrust_uncapped_t* motorThrustUncapped)
@@ -259,6 +257,12 @@ bool powerDistributionCap(const motors_thrust_uncapped_t* motorThrustBatCompUnca
     motorPwm->motors.m2 = limitThrust(motorThrustBatCompUncapped->motors.m2, leftServoDegToMicroseconds(-maxServoAngle), leftServoDegToMicroseconds(maxServoAngle), &isCapped);
     motorPwm->motors.m3 = limitThrust(motorThrustBatCompUncapped->motors.m3, rightServoDegToMicroseconds(maxServoAngle), rightServoDegToMicroseconds(-maxServoAngle), &isCapped);
 
+    // logging
+    rightMotorPWM = motorPwm->motors.m1;
+    leftServoUS = motorPwm->motors.m2;
+    rightServoUS = motorPwm->motors.m3;
+    leftMotorPWM = motorPwm->motors.m4;
+
     return isCapped;
 }
 
@@ -277,15 +281,10 @@ float powerDistributionGetMaxThrust() {
 }
 
 LOG_GROUP_START(powerDist)
-
-/**
- * @brief Left servo PWM in microseconds
- */
-LOG_ADD(LOG_INT32, leftServoUS, &leftServoUS)
-/**
- * @brief Right servo PWM in microseconds
- */
-LOG_ADD(LOG_INT32, rightServoUS, &rightServoUS)
+LOG_ADD(LOG_UINT16, leftServoUS, &leftServoUS)
+LOG_ADD(LOG_UINT16, rightServoUS, &rightServoUS)
+LOG_ADD(LOG_UINT16, leftMotorPWM, &leftMotorPWM)
+LOG_ADD(LOG_UINT16, rightMotorPWM, &rightMotorPWM)
 LOG_GROUP_STOP(powerDist)
 
 /**
