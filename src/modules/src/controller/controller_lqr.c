@@ -364,8 +364,14 @@ enum LQRControllerState_t {
   flapping
 } lqrControllerState;
 
-// TODO: check if uncommenting TABLE3 results in the bicopter flying properly
-// #define TABLE3
+#define PLAYBACK
+
+
+// define an array of controller outputs indexed by time (100 Hz)
+#ifdef PLAYBACK
+// #include "playback149.h"
+#include "playback150.h"
+#endif
 
 void controllerLQR(controllerLQR_t* self, control_t *control, const setpoint_t *setpoint,
                                          const sensorData_t *sensors,
@@ -390,6 +396,29 @@ void controllerLQR(controllerLQR_t* self, control_t *control, const setpoint_t *
   // how much time as passed since we entered the flapping state
   uint32_t elapsedTime = tick - startTick;
 
+#ifdef PLAYBACK
+  // playback a previous history of bicopter commands from a previous run 
+
+  uint32_t i = elapsedTime / 10;
+  if (i >= historyLength) {
+    lqrControllerState = hovering;
+  }
+
+  if (lqrControllerState == hovering || lqrControllerState == waiting) {
+    // get the BLDC motors up to speed and servos aligned.
+    control->servoLeft_deg = 0;
+    control->servoRight_deg = 0;
+    control->motorLeft_N = g_self.mass * 9.81f / 2.0f;
+    control->motorRight_N = g_self.mass * 9.81f / 2.0f;
+  } else {
+    // playback directly from the history logs
+    control->servoLeft_deg = historyServoLeft[i];
+    control->servoRight_deg = historyServoRight[i];
+    control->motorLeft_N = historyMotorLeft[i];
+    control->motorRight_N = historyMotorRight[i];
+  }
+#else
+  // standard (or flapping) LQR controller
   // whichever flapping controller we use must report flappingAngleOffetDeg
   float flappingAngleOffsetDeg = 0.0f;
   float flappingAngleOffsetDeg1 = 0.0f;
@@ -398,8 +427,6 @@ void controllerLQR(controllerLQR_t* self, control_t *control, const setpoint_t *
   float thrustOffsetN1 = 0.0f;
   float thrustOffsetN2 = 0.0f;
 
-// this is the standard controller
-#ifndef TABLE3
   if (lqrControllerState == hovering || lqrControllerState == waiting) {
       flappingConfig1.state = disabled;
       flappingConfig2.state = disabled;
@@ -424,159 +451,15 @@ void controllerLQR(controllerLQR_t* self, control_t *control, const setpoint_t *
     flappingAngleOffsetDeg = (1-lambda) * flappingAngleOffsetDeg1 + lambda * flappingAngleOffsetDeg2;
     thrustOffsetN = (1-lambda) * thrustOffsetN1 + lambda * thrustOffsetN2;
   }
-#endif
-
-// force the firmware to do a pre-planned flapping pattern for table 3
-#ifdef TABLE3
-  if (lqrControllerState == hovering || lqrControllerState == waiting) {
-    flappingConfig1.state = disabled;
-    flappingConfig2.state = disabled;
-    controlHelper(self, control, setpoint, sensors, state, tick, &flappingConfig1, &flappingAngleOffsetDeg, &thrustOffsetN);
-  } else {
-    // flapping
-    float lambda = 0.5f;
-    if (elapsedTime < 5000) {
-      // transition
-      flappingConfig1.state = disabled;
-
-      flappingConfig2.state = enabled;
-      flappingConfig2.hz = 5.0f;
-      flappingConfig2.amplitudeDeg = 5.0f;
-
-      lambda = safeInterpolate(0.0f, 1.0f, (float) RAMP_TIME_MS, (float) elapsedTime);
-    }
-    else if (elapsedTime < 10000) {
-      // 5 Hz, 10 deg
-      flappingConfig1.state = enabled;
-      flappingConfig1.hz = 5.0f;
-      flappingConfig1.amplitudeDeg = 5.0f;
-
-      flappingConfig2.state = enabled;
-      flappingConfig2.hz = 5.0f;
-      flappingConfig2.amplitudeDeg = 10.0f;
-
-      lambda = safeInterpolate(0.0f, 1.0f, (float) RAMP_TIME_MS, (float) elapsedTime - 5000);
-    }
-    else if (elapsedTime < 15000) {
-      // 5 Hz, 15 deg
-      flappingConfig1.state = enabled;
-      flappingConfig1.hz = 5.0f;
-      flappingConfig1.amplitudeDeg = 10.0f;
-
-      flappingConfig2.state = enabled;
-      flappingConfig2.hz = 5.0f;
-      flappingConfig2.amplitudeDeg = 15.0f;
-
-      lambda = safeInterpolate(0.0f, 1.0f, (float) RAMP_TIME_MS, (float) elapsedTime - 10000);
-    }
-    else if (elapsedTime < 20000){
-      // stop flapping
-      flappingConfig1.state = disabled;
-      flappingConfig2.state = disabled;
-    }
-    /*else if (elapsedTime < 25000) {
-      // 10 Hz, 5 deg
-      flappingConfig1.state = disabled;
-
-      flappingConfig2.state = enabled;
-      flappingConfig2.hz = 10.0f;
-      flappingConfig2.amplitudeDeg = 5.0f;
-
-      lambda = safeInterpolate(0.0f, 1.0f, (float) RAMP_TIME_MS, (float) elapsedTime - 20000);
-    }
-    else if (elapsedTime < 30000) {
-      // 10 Hz, 10 deg
-      flappingConfig1.state = enabled;
-      flappingConfig1.hz = 10.0f;
-      flappingConfig1.amplitudeDeg = 5.0f;
-
-      flappingConfig2.state = enabled;
-      flappingConfig2.hz = 10.0f;
-      flappingConfig2.amplitudeDeg = 10.0f;
-
-      lambda = safeInterpolate(0.0f, 1.0f, (float) RAMP_TIME_MS, (float) elapsedTime - 25000);
-    }
-    else if (elapsedTime < 35000) {
-      // 10 Hz, 15 deg
-      flappingConfig1.state = enabled;
-      flappingConfig1.hz = 10.0f;
-      flappingConfig1.amplitudeDeg = 10.0f;
-
-      flappingConfig2.state = enabled;
-      flappingConfig2.hz = 10.0f;
-      flappingConfig2.amplitudeDeg = 15.0f;
-
-      lambda = safeInterpolate(0.0f, 1.0f, (float) RAMP_TIME_MS, (float) elapsedTime - 30000);
-    }
-    else if (elapsedTime < 40000) {
-      // stop flapping
-      flappingConfig1.state = disabled;
-      flappingConfig2.state = disabled;
-    }
-    else if (elapsedTime < 45000) {
-      // 15 Hz, 5 deg
-      flappingConfig1.state = disabled;
-
-      flappingConfig2.state = enabled;
-      flappingConfig2.hz = 15.0f;
-      flappingConfig2.amplitudeDeg = 5.0f;
-
-      lambda = safeInterpolate(0.0f, 1.0f, (float) RAMP_TIME_MS, (float) elapsedTime - 40000);
-    }
-    else if (elapsedTime < 50000) {
-      // 15 Hz, 10 deg
-      flappingConfig1.state = enabled;
-      flappingConfig1.hz = 15.0f;
-      flappingConfig1.amplitudeDeg = 5.0f;
-
-      flappingConfig2.state = enabled;
-      flappingConfig2.hz = 15.0f;
-      flappingConfig2.amplitudeDeg = 10.0f;
-
-      lambda = safeInterpolate(0.0f, 1.0f, (float) RAMP_TIME_MS, (float) elapsedTime - 45000);
-    }
-    else if (elapsedTime < 55000) {
-      // 15 Hz, 15 deg
-      flappingConfig1.state = enabled;
-      flappingConfig1.hz = 15.0f;
-      flappingConfig1.amplitudeDeg = 10.0f;
-
-      flappingConfig2.state = enabled;
-      flappingConfig2.hz = 15.0f;
-      flappingConfig2.amplitudeDeg = 15.0f;
-
-      lambda = safeInterpolate(0.0f, 1.0f, (float) RAMP_TIME_MS, (float) elapsedTime - 50000);
-    }
-      */
-    else {
-      // stop flapping
-      flappingConfig1.state = disabled;
-      flappingConfig2.state = disabled;
-      lqrControllerState = hovering; // will take effect next time through function
-    }
-
-    control_t u1, u2; 
-    controlHelper(self, &u1, setpoint, sensors, state, elapsedTime, &flappingConfig1, &flappingAngleOffsetDeg1, &thrustOffsetN1);
-    controlHelper(self, &u2, setpoint, sensors, state, elapsedTime, &flappingConfig2, &flappingAngleOffsetDeg2, &thrustOffsetN2);
-
-    // as time increases, switch from u1 control (hovering) to u2 control (flapping)
-    control->servoLeft_deg = (1-lambda) * u1.servoLeft_deg + lambda * u2.servoLeft_deg;
-    control->servoRight_deg = (1-lambda) * u1.servoRight_deg + lambda * u2.servoRight_deg;
-    control->motorLeft_N = (1-lambda) * u1.motorLeft_N + lambda * u2.motorLeft_N;
-    control->motorRight_N = (1-lambda) * u1.motorRight_N + lambda * u2.motorRight_N;
-
-    flappingAngleOffsetDeg = (1-lambda) * flappingAngleOffsetDeg1 + lambda * flappingAngleOffsetDeg2;
-    thrustOffsetN = (1-lambda) * thrustOffsetN1 + lambda * thrustOffsetN2;
-  }
-#endif // TABLE3
+  #endif
 
   // logging
   leftServo = control->servoLeft_deg;
   rightServo = control->servoRight_deg;
   leftMotor = control->motorLeft_N;
   rightMotor = control->motorRight_N;
-  flappingOffset = flappingAngleOffsetDeg;
-  Phi = thrustOffsetN * 2.0f / (self->mass * 9.81f) - 1.0f;
+  // flappingOffset = flappingAngleOffsetDeg;
+  // Phi = thrustOffsetN * 2.0f / (self->mass * 9.81f) - 1.0f;
 
   px = state->position.x;
   py = state->position.y;
