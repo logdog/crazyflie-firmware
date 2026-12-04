@@ -308,10 +308,10 @@ static void stabilizerTask(void* param)
   DEBUG_PRINT("Wait for sensor calibration...\n");
 
   // Wait for sensors to be calibrated
-  lastWakeTime = xTaskGetTickCount();
-  while(!sensorsAreCalibrated()) {
-    vTaskDelayUntil(&lastWakeTime, F2T(RATE_MAIN_LOOP));
-  }
+  // lastWakeTime = xTaskGetTickCount();
+  // while(!sensorsAreCalibrated()) {
+  //   vTaskDelayUntil(&lastWakeTime, F2T(RATE_MAIN_LOOP));
+  // }
   DEBUG_PRINT("Sensors calibrated\n");
   // Initialize stabilizerStep to something else than 0
   stabilizerStep = 1;
@@ -366,11 +366,11 @@ static void stabilizerTask(void* param)
       controller(&control, &setpoint, &sensorData, &state, stabilizerStep);
 
       // if the battery voltage drops to a critical level, stop the motors
-      float batteryVoltage = pmGetBatteryVoltage();
-      if (batteryVoltage < DEFAULT_BAT_CRITICAL_LOW_VOLTAGE && !hasReachedCriticalBatteryLevel) {
-        DEBUG_PRINT("Battery voltage critical (%f), stopping motors\n. Reboot required.", (double)batteryVoltage);
-        hasReachedCriticalBatteryLevel = true;
-      }
+      // float batteryVoltage = pmGetBatteryVoltage();
+      // if (batteryVoltage < DEFAULT_BAT_CRITICAL_LOW_VOLTAGE && !hasReachedCriticalBatteryLevel) {
+      //   DEBUG_PRINT("Battery voltage critical (%f), stopping motors\n. Reboot required.", (double)batteryVoltage);
+      //   hasReachedCriticalBatteryLevel = true;
+      // }
 
       // Critical for safety, be careful if you modify this code!
       // The supervisor will already set thrust to 0 in the setpoint if needed, but to be extra sure prevent motors from running.

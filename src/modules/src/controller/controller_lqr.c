@@ -399,24 +399,40 @@ void controllerLQR(controllerLQR_t* self, control_t *control, const setpoint_t *
 #ifdef PLAYBACK
   // playback a previous history of bicopter commands from a previous run 
 
-  uint32_t i = elapsedTime / 10;
-  if (i >= historyLength) {
-    lqrControllerState = hovering;
-  }
+  // if (lqrControllerState == hovering || lqrControllerState == waiting) {
+  //   // get the BLDC motors up to speed and servos aligned.
+  //   control->servoLeft_deg = historyServoLeft[0];
+  //   control->servoRight_deg = historyServoRight[0];
+  //   control->motorLeft_N = historyMotorLeft[0];
+  //   control->motorRight_N = historyMotorRight[0];
+  // } else {
+  //   // playback directly from the history logs
+  //   uint32_t i = elapsedTime / 10; //increments 100 times per second
+  //   if (i < historyLength) {
+  //     control->servoLeft_deg = historyServoLeft[i];
+  //     control->servoRight_deg = historyServoRight[i];
+  //     control->motorLeft_N = historyMotorLeft[i];
+  //     control->motorRight_N = historyMotorRight[i];
 
-  if (lqrControllerState == hovering || lqrControllerState == waiting) {
-    // get the BLDC motors up to speed and servos aligned.
-    control->servoLeft_deg = 0;
-    control->servoRight_deg = 0;
-    control->motorLeft_N = g_self.mass * 9.81f / 2.0f;
-    control->motorRight_N = g_self.mass * 9.81f / 2.0f;
-  } else {
-    // playback directly from the history logs
-    control->servoLeft_deg = historyServoLeft[i];
-    control->servoRight_deg = historyServoRight[i];
-    control->motorLeft_N = historyMotorLeft[i];
-    control->motorRight_N = historyMotorRight[i];
-  }
+  //     if (i >= 700) {
+  //       control->motorLeft_N = 0;
+  //       control->motorRight_N = 0;
+  //     }
+  //   }
+  //   else {
+  //     DEBUG_PRINT("i overflowed\n: i = %d", i);
+  //     lqrControllerState = hovering;
+  //   }
+
+  // }
+
+  // uint32_t i = 1084; // run149
+  uint32_t i = 905; // run 150
+  control->servoLeft_deg = historyServoLeft[i];
+  control->servoRight_deg = historyServoRight[i];
+  control->motorLeft_N = historyMotorLeft[i];
+  control->motorRight_N = historyMotorRight[i];
+  
 #else
   // standard (or flapping) LQR controller
   // whichever flapping controller we use must report flappingAngleOffetDeg
