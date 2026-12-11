@@ -49,6 +49,9 @@ static tofMeasurement_t tof;
 #define POS_UPDATE_RATE RATE_100_HZ
 #define POS_UPDATE_DT 1.0/POS_UPDATE_RATE
 
+#include "eventtrigger.h"
+EVENTTRIGGER(compfilterUpdatedEvent, float, gyro_x, float, gyro_y, float, gyro_z, float, acc_x, float, acc_y, float, acc_z)
+
 void estimatorComplementaryInit(void)
 {
   sensfusion6Init();
@@ -109,6 +112,18 @@ void estimatorComplementary(state_t *state, const stabilizerStep_t stabilizerSte
                                                     acc.z);
 
     positionUpdateVelocity(state->acc.z, ATTITUDE_UPDATE_DT);
+
+    // log the complementary filter data at the update times
+    // set the payload
+    eventTrigger_compfilterUpdatedEvent_payload.gyro_x = gyro.x;
+    eventTrigger_compfilterUpdatedEvent_payload.gyro_y = gyro.y;
+    eventTrigger_compfilterUpdatedEvent_payload.gyro_z = gyro.z;
+    eventTrigger_compfilterUpdatedEvent_payload.acc_x = acc.x;
+    eventTrigger_compfilterUpdatedEvent_payload.acc_y = acc.y;
+    eventTrigger_compfilterUpdatedEvent_payload.acc_z = acc.z;
+    // trigger the event
+    eventTrigger(&eventTrigger_compfilterUpdatedEvent);
+
   }
 
   if (RATE_DO_EXECUTE(POS_UPDATE_RATE, stabilizerStep)) {

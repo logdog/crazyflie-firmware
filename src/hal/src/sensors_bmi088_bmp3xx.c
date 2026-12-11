@@ -1012,6 +1012,18 @@ LOG_ADD(LOG_FLOAT, zVariance, &gyroBiasRunning.variance.z)
 LOG_GROUP_STOP(gyro)
 #endif
 
+// custom logging for experiments with Dhiro
+LOG_GROUP_START(dhiro)
+LOG_ADD(LOG_FLOAT, gyro_x, &sensorData.gyro.x)
+LOG_ADD(LOG_FLOAT, gyro_y, &sensorData.gyro.y)
+LOG_ADD(LOG_FLOAT, gyro_z, &sensorData.gyro.z)
+LOG_ADD(LOG_FLOAT, acc_x, &sensorData.acc.x)
+LOG_ADD(LOG_FLOAT, acc_y, &sensorData.acc.y)
+LOG_ADD(LOG_FLOAT, acc_z, &sensorData.acc.z)
+LOG_ADD(LOG_UINT32, time_lower, &((uint32_t*)&sensorData.interruptTimestamp)[0])
+LOG_ADD(LOG_UINT32, time_upper, &((uint32_t*)&sensorData.interruptTimestamp)[1])
+LOG_GROUP_STOP(dhiro)
+
 PARAM_GROUP_START(imu_sensors)
 
 /**

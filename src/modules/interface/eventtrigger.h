@@ -97,29 +97,53 @@ EVENTTRIGGER(myEvent, uint8, var1, uint32, var2)
 #ifndef UNIT_TEST_MODE
 
 /* Macro magic, see https://codecraft.co/2014/11/25/variadic-macros-tricks/ */
-#define _GET_NTH_ARG(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, N, ...) N
+#define _GET_NTH_ARG(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _17, _18, _19, _20, _21, _22, _23, _24, _25, _26, _27, _28, _29, _30, _31, N, ...) N
+
 #define _fe_0(_call, ...)
 #define _fe_2(_call, k, v, ...) _call(k, v) _fe_0(_call, __VA_ARGS__)
 #define _fe_4(_call, k, v, ...) _call(k, v) _fe_2(_call, __VA_ARGS__)
 #define _fe_6(_call, k, v, ...) _call(k, v) _fe_4(_call, __VA_ARGS__)
 #define _fe_8(_call, k, v, ...) _call(k, v) _fe_6(_call, __VA_ARGS__)
 #define _fe_10(_call, k, v, ...) _call(k, v) _fe_8(_call, __VA_ARGS__)
-#define CALL_MACRO_FOR_EACH_PAIR(x, ...)                \
-    _GET_NTH_ARG("ignored", ##__VA_ARGS__,              \
-    _fe_10, _invalid_,                                   \
-    _fe_8, _invalid_,                                   \
-    _fe_6, _invalid_,                                   \
-    _fe_4, _invalid_,                                   \
-    _fe_2, _invalid_,                                   \
-    _fe_0)                                              \
-    (x, ##__VA_ARGS__)
+#define _fe_12(_call, k, v, ...) _call(k, v) _fe_10(_call, __VA_ARGS__)
+#define _fe_14(_call, k, v, ...) _call(k, v) _fe_12(_call, __VA_ARGS__)
+#define _fe_16(_call, k, v, ...) _call(k, v) _fe_14(_call, __VA_ARGS__)
+#define _fe_18(_call, k, v, ...) _call(k, v) _fe_16(_call, __VA_ARGS__)
+#define _fe_20(_call, k, v, ...) _call(k, v) _fe_18(_call, __VA_ARGS__)
+#define _fe_22(_call, k, v, ...) _call(k, v) _fe_20(_call, __VA_ARGS__)
+#define _fe_24(_call, k, v, ...) _call(k, v) _fe_22(_call, __VA_ARGS__)
+#define _fe_26(_call, k, v, ...) _call(k, v) _fe_24(_call, __VA_ARGS__)
+#define _fe_28(_call, k, v, ...) _call(k, v) _fe_26(_call, __VA_ARGS__)
+#define _fe_30(_call, k, v, ...) _call(k, v) _fe_28(_call, __VA_ARGS__)
+
+#define CALL_MACRO_FOR_EACH_PAIR(x, ...) \
+    _GET_NTH_ARG("ignored", ##__VA_ARGS__, \
+        _fe_30, _invalid_, _fe_28, _invalid_, \
+        _fe_26, _invalid_, _fe_24, _invalid_, \
+        _fe_22, _invalid_, _fe_20, _invalid_, \
+        _fe_18, _invalid_, _fe_16, _invalid_, \
+        _fe_14, _invalid_, _fe_12, _invalid_, \
+        _fe_10, _invalid_, _fe_8, _invalid_, \
+        _fe_6, _invalid_, _fe_4, _invalid_, \
+        _fe_2, _invalid_, _fe_0)(x, ##__VA_ARGS__)
+
 #define CALL_MACRO_IF_EMPTY(TRUE_MACRO, FALSE_MACRO, NAME, ...) \
-    _GET_NTH_ARG("ignored", ##__VA_ARGS__,                      \
-        TRUE_MACRO, _invalid_,                                  \
-        TRUE_MACRO, _invalid_,                                  \
-        TRUE_MACRO, _invalid_,                                  \
-        TRUE_MACRO, _invalid_,                                  \
-        TRUE_MACRO, _invalid_,                                  \
+    _GET_NTH_ARG("ignored", ##__VA_ARGS__, \
+        TRUE_MACRO, _invalid_, \
+        TRUE_MACRO, _invalid_, \
+        TRUE_MACRO, _invalid_, \
+        TRUE_MACRO, _invalid_, \
+        TRUE_MACRO, _invalid_, \
+        TRUE_MACRO, _invalid_, \
+        TRUE_MACRO, _invalid_, \
+        TRUE_MACRO, _invalid_, \
+        TRUE_MACRO, _invalid_, \
+        TRUE_MACRO, _invalid_, \
+        TRUE_MACRO, _invalid_, \
+        TRUE_MACRO, _invalid_, \
+        TRUE_MACRO, _invalid_, \
+        TRUE_MACRO, _invalid_, \
+        TRUE_MACRO, _invalid_, \
         FALSE_MACRO)(NAME, ##__VA_ARGS__)
 
 #define _EVENTTRIGGER_ENTRY_PACKED(TYPE, NAME) \
